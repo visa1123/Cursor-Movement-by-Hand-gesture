@@ -1,0 +1,87 @@
+import cv2
+import mediapipe as mp
+import pyautogui
+import numpy as np
+
+# Initialize Mediapipe components
+mp_hands = mp.solutions.hands
+mp_drawing = mp.solutions.drawing_utils
+hands = mp_hands.Hands(max_num_hands=1, min_detection_confidence=0.7, min_tracking_confidence=0.7)
+
+# Get screen dimensions
+screen_width, screen_height = pyautogui.size()
+
+# Webcam setup
+cap = cv2.VideoCapture(0)
+
+def gesture_control(landmarks):
+    """
+    Detect gestures and perform corresponding actions.
+    """
+    thumb_tip = landmarks[4]
+    index_tip = landmarks[8]
+    middle_tip = landmarks[12]
+    ring_tip = landmarks[16]
+    pinky_tip = landmarks[20]
+
+    # Calculate distances between thumb and index/middle tips
+    thumb_index_distance = np.linalg.norm(np.array(thumb_tip[:2]) - np.array(index_tip[:2]))
+    thumb_middle_distance = np.linalg.norm(np.array(thumb_tip[:2]) - np.array(middle_tip[:2]))
+
+    # Perform actions based on gestures
+    if thumb_index_distance < 0.05:  # Click gesture
+        pyautogui.click()
+    elif index_tip[1] < middle_tip[1] < ring_tip[1] < pinky_tip[1]:  # Scroll up
+        pyautogui.scroll(50)
+    elif pinky_tip[1] < ring_tip[1] < middle_tip[1] < index_tip[1]:  # Scroll down
+        pyautogui.scroll(-50)
+    elif thumb_middle_distance < 0.05:  # Volume control
+        thumb_y = thumb_tip[1]
+        index_y = index_tip[1]
+
+try:
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        # Flip the frame for a mirror view
+        frame = cv2.flip(frame, 1)
+        h, w, c = frame.shape
+
+        # Convert the frame to RGB
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        result = hands.process(frame_rgb)
+
+        if result.multi_hand_landmarks:
+            for hand_landmarks in result.multi_hand_landmarks:
+                # Draw landmarks on the frame
+                mp_drawing.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
+
+                # Extract landmarks and convert to screen coordinates
+                landmarks = []
+                for id, lm in enumerate(hand_landmarks.landmark):
+                    x, y = int(lm.x * w), int(lm.y * h)
+                    landmarks.append((lm.x, lm.y))
+
+                # Control gestures
+                gesture_control(landmarks)
+
+                # Move mouse pointer using index finger tip
+                index_finger = hand_landmarks.landmark[mp_hands.HandLandmark.INDEX_FINGER_TIP]
+                mouse_x = int(index_finger.x * screen_width)
+                mouse_y = int(index_finger.y * screen_height)
+                pyautogui.moveTo(mouse_x, mouse_y)
+
+        # Show the frame
+        cv2.imshow("Hand Gesture Control", frame)
+
+        # Exit on 'q' key press
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+
+finally:
+    # Release resources
+    cap.release()
+    cv2.destroyAllWindows()
+    hands.close()
